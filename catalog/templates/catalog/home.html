@@ -398,12 +398,9 @@
 
         <a href="{% url 'book_detail' book.id %}" class="lib-book-cover-wrap" aria-label="{{ book.title }}">
           {% if book.cover %}
-            <img src="{{ book.cover.url }}" alt="{{ book.title }}" class="lib-book-cover-img" loading="lazy">
+            <img src="{{ book.cover.url }}" alt="{{ book.title }}" class="lib-book-cover-img" loading="lazy" onerror="this.onerror=null;this.src='{% url 'book_cover' book.id %}';">
           {% else %}
-            <div class="lib-book-cover-placeholder">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="opacity:0.85;"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-              <span>{{ book.title|truncatechars:42 }}</span>
-            </div>
+            <img src="{% url 'book_cover' book.id %}" alt="{{ book.title }}" class="lib-book-cover-img" loading="lazy">
           {% endif %}
         </a>
 

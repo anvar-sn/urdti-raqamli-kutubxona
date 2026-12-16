@@ -26,7 +26,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
-from .covers import render_pdf_cover_bytes
+from .covers import generate_academic_cover_bytes, render_pdf_cover_bytes, pymupdf as _pymupdf
 from .forms import BookForm, ContactForm, RegisterForm
 from .quiz_parser import QUIZ_TEMPLATE_TEXT, extract_text_from_uploaded_file, parse_quiz_text
 from .models import (
@@ -1917,8 +1917,51 @@ _opener = urllib.request.build_opener(_SafeRedirect)
 
 
 @require_GET
+def book_cover(request, pk):
+    """Serve a book's real cover, pre-rendered Ziyouz PDF cover, or academic textbook cover."""
+    book = get_object_or_404(Book, pk=pk)
+    if book.cover:
+        try:
+            p = Path(book.cover.path)
+            if p.exists() and p.stat().st_size > 1000:
+                resp = FileResponse(p.open('rb'), content_type='image/jpeg')
+                resp['Cache-Control'] = 'public, max-age=86400'
+                return resp
+        except Exception:
+            pass
+
+    covers_dir = Path(_settings.MEDIA_ROOT) / 'covers'
+    m = re.search(r'[?&]download=(\d+)', book.external_url or '')
+    matched_ids = [m.group(1)] if m else []
+    if not matched_ids:
+        z_items, _ = _get_ziyouz_index()
+        b_title_l = (book.title or '').lower().strip()
+        b_title_base = re.sub(r'\s*\([^()]+\)\s*$', '', b_title_l).strip()
+        b_url = (book.external_url or '').strip()
+        for it in z_items:
+            if (
+                (b_url and it.get('url', '').strip() == b_url)
+                or (b_title_l and it.get('_title_l') in (b_title_l, b_title_base))
+            ):
+                matched_ids.append(str(it['id']))
+                break
+    for zid in matched_ids:
+        safe_id = ''.join(c for c in str(zid) if c.isalnum())[:24]
+        cp = covers_dir / f'z_{safe_id}.jpg'
+        if cp.exists() and cp.stat().st_size > 1000:
+            resp = FileResponse(cp.open('rb'), content_type='image/jpeg')
+            resp['Cache-Control'] = 'public, max-age=86400'
+            return resp
+
+    jpg = generate_academic_cover_bytes(book.title, book.author, book.display_subject)
+    resp = HttpResponse(jpg, content_type='image/jpeg')
+    resp['Cache-Control'] = 'public, max-age=86400'
+    return resp
+
+
+@require_GET
 def ziyouz_cover(request, dl_id):
-    """Serve & cache genuine Page-1 title sheet cover for an indexed Ziyouz book."""
+    """Serve cached genuine Page-1 PDF cover or fast academic textbook cover for an indexed Ziyouz book."""
     _, by_id = _get_ziyouz_index()
     item = by_id.get(str(dl_id))
     if not item:
@@ -1936,34 +1979,39 @@ def ziyouz_cover(request, dl_id):
             resp['Cache-Control'] = 'public, max-age=86400'
             return resp
 
-    src_url = item['url']
-    if not _host_ok(src_url):
-        raise Http404('Ruxsat etilmagan manba.')
-    try:
-        with _opener.open(urllib.request.Request(src_url, headers=_UA), timeout=25) as upstream:
-            ctype = (upstream.headers.get('Content-Type') or '').lower()
-            raw = upstream.read(64 * 1024 * 1024)
-        if 'pdf' not in ctype and not raw[:16].lstrip().startswith(b'%PDF'):
-            raise Http404('PDF topilmadi.')
-        jpg = render_pdf_cover_bytes(raw, max_width=520, quality=88)
-        if not jpg:
-            raise Http404('Muqova yaratilmadi.')
-        try:
-            covers_dir.mkdir(parents=True, exist_ok=True)
-            cache_path.write_bytes(jpg)
-        except OSError:
+    if _pymupdf is not None:
+        src_url = item['url']
+        if _host_ok(src_url):
             try:
-                tmp_covers_dir.mkdir(parents=True, exist_ok=True)
-                tmp_cache_path.write_bytes(jpg)
-            except OSError:
+                with _opener.open(urllib.request.Request(src_url, headers=_UA), timeout=15) as upstream:
+                    ctype = (upstream.headers.get('Content-Type') or '').lower()
+                    raw = upstream.read(24 * 1024 * 1024)
+                if 'pdf' in ctype or raw[:16].lstrip().startswith(b'%PDF'):
+                    jpg = render_pdf_cover_bytes(raw, max_width=360, quality=78)
+                    if jpg:
+                        try:
+                            covers_dir.mkdir(parents=True, exist_ok=True)
+                            cache_path.write_bytes(jpg)
+                        except OSError:
+                            try:
+                                tmp_covers_dir.mkdir(parents=True, exist_ok=True)
+                                tmp_cache_path.write_bytes(jpg)
+                            except OSError:
+                                pass
+                        resp = HttpResponse(jpg, content_type='image/jpeg')
+                        resp['Cache-Control'] = 'public, max-age=86400'
+                        return resp
+            except Exception:
                 pass
-        resp = HttpResponse(jpg, content_type='image/jpeg')
-        resp['Cache-Control'] = 'public, max-age=86400'
-        return resp
-    except Http404:
-        raise
-    except Exception:
-        raise Http404('Muqova yuklanmadi.')
+
+    jpg = generate_academic_cover_bytes(
+        item.get('title', ''),
+        item.get('author', ''),
+        item.get('subject', ''),
+    )
+    resp = HttpResponse(jpg, content_type='image/jpeg')
+    resp['Cache-Control'] = 'public, max-age=86400'
+    return resp
 
 
 @xframe_options_sameorigin

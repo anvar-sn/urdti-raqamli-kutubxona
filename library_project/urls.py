@@ -52,6 +52,7 @@ urlpatterns = [
         name='password_reset_complete',
     ),
     path('kitob/<int:pk>/', views.book_detail, name='book_detail'),
+    path('kitob/<int:pk>/muqova/', views.book_cover, name='book_cover'),
     path('kitob/<int:pk>/pdf/', views.book_pdf, name='book_pdf'),
     path('kitob/<int:pk>/fayl/', views.book_pdf_file, name='book_pdf_file'),
     path('kitob/<int:pk>/yuklab-olish/', views.download_book_file, name='download_book_file'),

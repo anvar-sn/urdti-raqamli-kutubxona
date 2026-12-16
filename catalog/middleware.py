@@ -27,6 +27,7 @@ def _ensure_bootstrapped():
                 User.objects.count() == 0
                 or Book.objects.count() == 0
                 or not Category.objects.filter(name='Tibbiyot va anatomiya').exists()
+                or Book.objects.filter(author='Ziyouz Kutubxonasi').exists()
             ):
                 call_command('ensure_library_seed', verbosity=0)
 
