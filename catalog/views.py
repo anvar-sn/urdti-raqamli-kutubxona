@@ -18,7 +18,7 @@ from django.core.exceptions import PermissionDenied
 from django.core.files.base import ContentFile
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, F, Q
+from django.db.models import Case, Count, F, IntegerField, Q, Value, When
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -166,10 +166,12 @@ _ZIYOUZ_BY_ID_CACHE = None
 
 def _classify_ziyouz_bucket(subject):
     low = (subject or '').lower()
+    if any(k in low for k in ('tibbiyot', 'anatomiya', 'fiziologiya', 'farmakolog', 'gigiyena', 'stomatolog')):
+        return 'tibbiyot'
+    if any(k in low for k in ('kimyo', 'biologiya', 'tabiiy fanlar', 'geografiya', 'ekologiya', 'qishloq xo')):
+        return 'tabiiy'
     if any(k in low for k in ('matematika', 'fizika', 'aniq fanlar', 'axborot texnologiya', 'texnika', 'statistika', 'geodeziya')):
         return 'aniq'
-    if any(k in low for k in ('kimyo', 'biologiya', 'tabiiy fanlar', 'geografiya', 'ekologiya', 'tibbiyot', 'qishloq xo')):
-        return 'tabiiy'
     if any(k in low for k in ('huquq', 'iqtisod', 'pedagogika', 'falsafa', 'axloq', 'ma’naviyat', 'publitsistika', 'prezident', 'sport', 'jismoniy tarbiya', 'ilmiy kitaplar', 'ilimiy kitaplar', 'turli mavzu', 'pazandalik', 'кулинария')):
         return 'ijtimoiy'
     if any(k in low for k in ('tillar va lug', 'lug‘atlar va ensiklopediya', 'словари', 'tarjima', 'in english')):
@@ -183,10 +185,12 @@ def _classify_ziyouz_bucket(subject):
 
 def _db_category_bucket(cat_name):
     low = (cat_name or '').lower()
+    if 'tibbiyot' in low or 'anatom' in low:
+        return 'tibbiyot'
+    if 'tabiiy' in low or 'biolog' in low or 'kimyo' in low:
+        return 'tabiiy'
     if 'aniq' in low:
         return 'aniq'
-    if 'tabiiy' in low:
-        return 'tabiiy'
     if 'ijtimoiy' in low:
         return 'ijtimoiy'
     if 'til' in low:
@@ -218,24 +222,25 @@ def _get_ziyouz_index():
             if it.get('id'):
                 by_id[str(it['id'])] = it
         _PRIORITY_SUBJ = {
-            'O‘zbek nasri': 0,
-            'Jahon adabiyoti': 1,
-            'Alisher Navoiy': 2,
-            'Matematika': 3,
-            'Fizika': 4,
-            'Tarix': 5,
-            'Mumtoz adabiyot': 6,
-            'Biologiya': 7,
-            'Kimyo': 8,
-            'Tillar va lug‘atlar': 9,
-            'O‘zbek zamonaviy she’riyati': 10,
-            'Pedagogika va falsafa': 11,
-            'Iqtisodiyot': 12,
-            'Huquq va jamiyat': 13,
-            'Tibbiyot': 14,
-            'Geografiya': 15,
-            'Aloqa va axborot texnologiyalari': 16,
-            'Bolalar adabiyoti': 17,
+            'Tibbiyot': 0,
+            'Tibbiyotga oid risolalar': 1,
+            'Biologiya': 2,
+            'Kimyo': 3,
+            'Tillar va lug‘atlar': 4,
+            'Matematika': 5,
+            'Fizika': 6,
+            'O‘zbek nasri': 7,
+            'Jahon adabiyoti': 8,
+            'Alisher Navoiy': 9,
+            'Tarix': 10,
+            'Mumtoz adabiyot': 11,
+            'O‘zbek zamonaviy she’riyati': 12,
+            'Pedagogika va falsafa': 13,
+            'Iqtisodiyot': 14,
+            'Huquq va jamiyat': 15,
+            'Geografiya': 16,
+            'Aloqa va axborot texnologiyalari': 17,
+            'Bolalar adabiyoti': 18,
         }
         items.sort(key=lambda x: (_PRIORITY_SUBJ.get(x.get('subject', ''), 50), x.get('subject', ''), x.get('full_name', '')))
         _ZIYOUZ_INDEX_CACHE = items
@@ -422,13 +427,30 @@ def home(request):
         ).order_by('id')
     )
     cat_by_id = {str(c.id): c for c in raw_categories}
+    _CAT_ORDER = {
+        'tibbiyot': 0,
+        'tabiiy': 1,
+        'aniq': 2,
+        'tillar': 3,
+        'ijtimoiy': 4,
+        'badiiy': 5,
+        'tarix': 6,
+        'teacher': 7,
+        'jurnallar': 8,
+    }
     categories = []
     for c in raw_categories:
         bk = _db_category_bucket(c.name)
         extra_cnt = 0 if bk == 'teacher' else z_bucket_counts.get(bk, 0)
         combined_cnt = c.approved_count + extra_cnt
         if combined_cnt > 0:
-            categories.append({'id': c.id, 'name': c.name, 'approved_count': combined_cnt})
+            categories.append({
+                'id': c.id,
+                'name': c.name,
+                'approved_count': combined_cnt,
+                '_order': _CAT_ORDER.get(bk, 9),
+            })
+    categories.sort(key=lambda x: (x['_order'], x['id']))
     if z_bucket_counts.get('jurnallar', 0) > 0:
         categories.append({
             'id': 'jurnallar',
@@ -458,6 +480,15 @@ def home(request):
         books = books.order_by('-download_count', '-view_count', '-id')
     elif sort_by == 'newest':
         books = books.order_by('-created_at', '-id')
+    else:
+        books = books.annotate(
+            _med_priority=Case(
+                When(category__name__icontains='Tibbiyot', then=Value(0)),
+                When(category__name__icontains='Tabiiy', then=Value(1)),
+                default=Value(2),
+                output_field=IntegerField(),
+            )
+        ).order_by('_med_priority', '-featured', '-view_count', '-id')
 
     if query:
         books = search_books(books, query)

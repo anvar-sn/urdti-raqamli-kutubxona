@@ -22,8 +22,12 @@ def _ensure_bootstrapped():
             if needs_migrate:
                 call_command('migrate', '--noinput', verbosity=0)
 
-            from catalog.models import User, Book
-            if User.objects.count() == 0 or Book.objects.count() == 0:
+            from catalog.models import User, Book, Category
+            if (
+                User.objects.count() == 0
+                or Book.objects.count() == 0
+                or not Category.objects.filter(name='Tibbiyot va anatomiya').exists()
+            ):
                 call_command('ensure_library_seed', verbosity=0)
 
             _bootstrapped = True
