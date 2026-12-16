@@ -1,0 +1,16 @@
+[project]
+name = "urdti-raqamli-kutubxona"
+version = "1.0.0"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "Django>=5.1,<6.0",
+    "psycopg[binary]>=3.2,<4",
+    "Pillow>=10.0",
+    "qrcode>=7.4",
+    "gunicorn>=23.0,<24",
+    "whitenoise>=6.7",
+    "dj-database-url>=2.2",
+]
+
+[tool.vercel]
+entrypoint = "library_project.wsgi:application"
