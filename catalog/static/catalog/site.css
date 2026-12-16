@@ -6317,19 +6317,17 @@ footer.sign-in-frame {
 }
 
 .uzedu-brand-logo-wrap {
-  width: 64px;
-  height: 64px;
-  min-width: 64px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1.5px solid rgba(255, 255, 255, 0.32);
+  width: 52px;
+  height: 52px;
+  min-width: 52px;
+  border-radius: 50%;
+  background: transparent;
+  border: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
-  padding: 4px;
+  box-shadow: none;
+  padding: 0;
 }
 
 .uzedu-brand-logo-img {
@@ -6338,8 +6336,8 @@ footer.sign-in-frame {
   object-fit: contain;
   border-radius: 50%;
   background: #ffffff;
-  padding: 3px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  padding: 0;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
 }
 
 .uzedu-brand-texts {
@@ -7127,8 +7125,9 @@ html:not(.dark) .uzedu-card-theme-btn:hover {
 
 
 html.dark .uzedu-auth-layout .uzedu-brand-logo-wrap {
-  background: rgba(255, 255, 255, 0.16) !important;
-  border: 1.5px solid rgba(255, 255, 255, 0.32) !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
 }
 
 html.dark .uzedu-auth-layout .uzedu-ministry-text {
