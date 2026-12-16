@@ -2095,5 +2095,14 @@ def pdf_resolve(request):
 
 @require_http_methods(['GET', 'HEAD'])
 def health_check(request):
-    """Render va UptimeRobot uchun tezkor tiriklik tekshiruvi (/healthz/)."""
+    """Vercel / Render uchun tezkor tiriklik va baza holati tekshiruvi (/healthz/)."""
+    if request.GET.get('info') == '1':
+        engine = _settings.DATABASES['default']['ENGINE'].rsplit('.', 1)[-1]
+        return JsonResponse({
+            'status': 'ok',
+            'db_engine': engine,
+            'db_env': getattr(_settings, 'DB_ENV_KEY_USED', ''),
+            'users': User.objects.count(),
+            'books': Book.objects.count(),
+        })
     return HttpResponse('ok', content_type='text/plain')

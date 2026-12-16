@@ -102,13 +102,36 @@ TEMPLATES = [
 WSGI_APPLICATION = 'library_project.wsgi.application'
 
 # Neon / Vercel Postgres / Render Postgres / Local SQLite auto-detection
-DATABASE_URL = (
-    os.getenv('DATABASE_URL', '').strip()
-    or os.getenv('POSTGRES_URL', '').strip()
-    or os.getenv('STORAGE_URL', '').strip()
-    or os.getenv('POSTGRES_PRISMA_URL', '').strip()
-    or os.getenv('POSTGRES_URL_NON_POOLING', '').strip()
+_DB_ENV_KEY = ''
+DATABASE_URL = ''
+_explicit_db_keys = (
+    'DATABASE_URL',
+    'POSTGRES_URL',
+    'STORAGE_DATABASE_URL',
+    'STORAGE_POSTGRES_URL',
+    'STORAGE_URL',
+    'POSTGRES_PRISMA_URL',
+    'STORAGE_POSTGRES_PRISMA_URL',
+    'POSTGRES_URL_NON_POOLING',
+    'DATABASE_URL_UNPOOLED',
+    'STORAGE_DATABASE_URL_UNPOOLED',
 )
+for _k in _explicit_db_keys:
+    _v = os.getenv(_k, '').strip()
+    if _v and _v.startswith(('postgres://', 'postgresql://')):
+        DATABASE_URL = _v
+        _DB_ENV_KEY = _k
+        break
+
+if not DATABASE_URL:
+    for _k, _v in sorted(os.environ.items()):
+        _sv = (_v or '').strip()
+        if ('DATABASE_URL' in _k or 'POSTGRES_URL' in _k or _k.endswith('_URL')) and _sv.startswith(('postgres://', 'postgresql://')):
+            DATABASE_URL = _sv
+            _DB_ENV_KEY = _k
+            break
+
+DB_ENV_KEY_USED = _DB_ENV_KEY
 
 if DATABASE_URL:
     _ssl_req = (
@@ -189,6 +212,11 @@ FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 DATA_UPLOAD_MAX_MEMORY_SIZE = 12 * 1024 * 1024
 
 SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_AGE = 60 * 60 * 24 * 14  # 14 kun
+SESSION_SAVE_EVERY_REQUEST = True
+if IS_VERCEL:
+    # Serverless konteynerlar almashganda ham foydalanuvchi sessiyasi uzilmasligi uchun
+    SESSION_ENGINE = 'django.contrib.sessions.backends.signed_cookies'
 CSRF_COOKIE_HTTPONLY = False
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = 'DENY'
