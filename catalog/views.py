@@ -1660,7 +1660,8 @@ def quiz_result(request, pk):
 
 def leaderboard(request):
     students = (
-        User.objects.filter(role='student')
+        User.objects.filter(role='student', is_active=True)
+        .exclude(first_name__iexact='Guughj')
         .annotate(
             attempts_count=Count('quiz_attempts', distinct=True),
             books_read_count=Count('reading_progress', distinct=True),
@@ -1976,16 +1977,16 @@ def ziyouz_cover(request, dl_id):
     for candidate in (cache_path, tmp_cache_path):
         if candidate.exists() and candidate.stat().st_size > 1000:
             resp = FileResponse(candidate.open('rb'), content_type='image/jpeg')
-            resp['Cache-Control'] = 'public, max-age=86400'
+            resp['Cache-Control'] = 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400'
             return resp
 
     if _pymupdf is not None:
         src_url = item['url']
         if _host_ok(src_url):
             try:
-                with _opener.open(urllib.request.Request(src_url, headers=_UA), timeout=15) as upstream:
+                with _opener.open(urllib.request.Request(src_url, headers=_UA), timeout=5) as upstream:
                     ctype = (upstream.headers.get('Content-Type') or '').lower()
-                    raw = upstream.read(24 * 1024 * 1024)
+                    raw = upstream.read(16 * 1024 * 1024)
                 if 'pdf' in ctype or raw[:16].lstrip().startswith(b'%PDF'):
                     jpg = render_pdf_cover_bytes(raw, max_width=360, quality=78)
                     if jpg:
@@ -1999,7 +2000,7 @@ def ziyouz_cover(request, dl_id):
                             except OSError:
                                 pass
                         resp = HttpResponse(jpg, content_type='image/jpeg')
-                        resp['Cache-Control'] = 'public, max-age=86400'
+                        resp['Cache-Control'] = 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400'
                         return resp
             except Exception:
                 pass
@@ -2010,7 +2011,7 @@ def ziyouz_cover(request, dl_id):
         item.get('subject', ''),
     )
     resp = HttpResponse(jpg, content_type='image/jpeg')
-    resp['Cache-Control'] = 'public, max-age=86400'
+    resp['Cache-Control'] = 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400'
     return resp
 
 
