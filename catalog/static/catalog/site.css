@@ -6077,10 +6077,19 @@ header.sign-in-frame {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding-top: max(1.25rem, env(safe-area-inset-top));
-  padding-bottom: 0.75rem;
+  padding-top: max(1.15rem, env(safe-area-inset-top));
+  padding-bottom: 1.15rem;
   width: 100%;
   flex-shrink: 0;
+  background: linear-gradient(180deg, rgba(2, 18, 38, 0.9) 0%, rgba(2, 18, 38, 0.68) 68%, rgba(2, 18, 38, 0) 100%);
+}
+
+header.sign-in-frame .uzedu-brand-texts {
+  text-shadow: 0 1px 8px rgba(0, 10, 26, 0.95), 0 0 16px rgba(0, 10, 26, 0.8);
+}
+
+header.sign-in-frame .uzedu-brand-texts span:last-child {
+  color: #bae6fd !important;
 }
 
 @media (min-width: 1024px) {
@@ -6092,6 +6101,7 @@ header.sign-in-frame {
     padding-top: 2rem;
     padding-bottom: 0;
     width: 100%;
+    background: transparent;
   }
 }
 
