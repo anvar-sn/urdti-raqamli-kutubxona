@@ -43,7 +43,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'catalog/site.css' %}?v=responsive_v30">
+  <link rel="stylesheet" href="{% static 'catalog/site.css' %}?v=responsive_v31">
   {% block extra_head %}{% endblock %}
 </head>
 <body class="modern-body {% if show_auth_portal %}auth-mode{% endif %}" style="{% if show_auth_portal %}overflow-x:hidden;margin:0;padding:0;{% endif %}">
@@ -105,7 +105,11 @@
               <a href="{% url 'profile' %}" class="lib-nav-link {% if request.resolver_match.url_name == 'profile' or request.resolver_match.url_name == 'dashboard' %}active{% endif %}">
                 <svg class="lib-nav-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
                 <span>{% if user.is_superuser or user.role == 'librarian' %}Boshqaruv paneli{% else %}Mening profilim{% endif %}</span>
-                <em class="lib-nav-mobile-points">{{ user.points }} ball</em>
+                {% if admin_pwd_reset_count %}
+                  <span class="lib-nav-badge" title="Parolni tiklash so‘rovlari">{{ admin_pwd_reset_count }}</span>
+                {% else %}
+                  <em class="lib-nav-mobile-points">{{ user.points }} ball</em>
+                {% endif %}
               </a>
               <a href="{% url 'logout' %}" class="lib-nav-link lib-nav-link-danger">
                 <svg class="lib-nav-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
@@ -152,6 +156,9 @@
                   {% endif %}
                 </div>
                 <span class="lib-user-name">{% if user.is_superuser or user.role == 'librarian' %}Boshqaruvchi{% else %}{{ user.get_full_name|default:user.username }}{% endif %}</span>
+                {% if admin_pwd_reset_count %}
+                  <span class="lib-nav-badge" title="{{ admin_pwd_reset_count }} ta parolni tiklash so‘rovi">{{ admin_pwd_reset_count }}</span>
+                {% endif %}
               </a>
               <a href="{% url 'logout' %}" class="lib-logout-icon" title="Chiqish">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">

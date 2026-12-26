@@ -21,15 +21,7 @@ urlpatterns = [
     path('register/', views.register, name='register'),
     path('login/', views.login_view, name='login'),
     path('logout/', views.logout_view, name='logout'),
-    path(
-        'parolni-tiklash/',
-        auth_views.PasswordResetView.as_view(
-            template_name='registration/password_reset_form.html',
-            email_template_name='registration/password_reset_email.html',
-            subject_template_name='registration/password_reset_subject.txt',
-        ),
-        name='password_reset',
-    ),
+    path('parolni-tiklash/', views.password_reset_request, name='password_reset'),
     path(
         'parol-tiklandi/',
         auth_views.PasswordResetDoneView.as_view(
@@ -68,6 +60,7 @@ urlpatterns = [
     path('admin-panel/foydalanuvchi/<int:pk>/faollik/', views.admin_toggle_user_active, name='admin_toggle_user_active'),
     path('admin-panel/foydalanuvchi/<int:pk>/ochirish/', views.admin_delete_user, name='admin_delete_user'),
     path('admin-panel/foydalanuvchi/<int:pk>/rol-ozgartirish/', views.admin_change_user_role, name='admin_change_user_role'),
+    path('admin-panel/parol-tiklash/<int:notif_pk>/', views.admin_resolve_password_reset, name='admin_resolve_password_reset'),
     path('admin-panel/kitob/<int:pk>/ochirish/', views.admin_delete_book, name='admin_delete_book'),
     path('admin-panel/kitob/<int:pk>/tasdiqlash/', views.admin_approve_book, name='admin_approve_book'),
     path('admin-panel/kitob/<int:pk>/ustoz-holati/', views.admin_toggle_teacher_book, name='admin_toggle_teacher_book'),

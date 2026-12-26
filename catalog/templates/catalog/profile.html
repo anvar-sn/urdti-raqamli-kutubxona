@@ -119,6 +119,68 @@
     </div>
 
     {% if active_workspace == 'admin' %}
+      {% if password_reset_requests %}
+        <!-- PAROLNI TIKLASH SO'ROVLARI (O'quvchilardan kelgan) -->
+        <section class="adm-panel pwd-req-panel" id="parol-sorovlari">
+          <div class="adm-panel-head">
+            <div>
+              <h2 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span>Parolni tiklash so‘rovlari</span>
+                <span class="adm-badge is-amber">{{ password_reset_requests|length }} ta yangi</span>
+              </h2>
+              <p>Parolini unutgan o‘quvchilar uchun shu yerdan 1 bosishda yangi parol belgilang</p>
+            </div>
+          </div>
+
+          <div class="pwd-req-list">
+            {% for req in password_reset_requests %}
+              <div class="pwd-req-card">
+                <div class="pwd-req-info">
+                  <div class="pwd-req-top">
+                    <strong>{{ req.note.title }}</strong>
+                    <span class="pwd-req-time">{{ req.note.created_at|date:"d.m.Y H:i" }}</span>
+                  </div>
+                  <div class="pwd-req-lines">
+                    {% for ln in req.lines %}
+                      <span>{{ ln }}</span>
+                    {% endfor %}
+                  </div>
+                </div>
+
+                <div class="pwd-req-actions">
+                  {% if req.can_quick_reset %}
+                    <form method="post" action="{% url 'admin_resolve_password_reset' req.note.pk %}" class="pwd-req-form">
+                      {% csrf_token %}
+                      <input type="hidden" name="action" value="reset">
+                      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                      <input
+                        type="text"
+                        name="new_password"
+                        class="pwd-req-input"
+                        placeholder="Yangi parol (min 4 belgi)"
+                        minlength="4"
+                        autocomplete="off"
+                        required
+                      >
+                      <button type="submit" class="adm-btn-green">Parolni yangilash</button>
+                    </form>
+                  {% else %}
+                    <span class="adm-badge is-amber" style="white-space:normal;">Pastdagi ro‘yxatdan ism bo‘yicha topib tahrirlang</span>
+                  {% endif %}
+
+                  <form method="post" action="{% url 'admin_resolve_password_reset' req.note.pk %}" style="margin:0;">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="dismiss">
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <button type="submit" class="adm-btn-xs" title="O‘qilgan deb belgilash">O‘qildi</button>
+                  </form>
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        </section>
+      {% endif %}
+
       <!-- FOYDALANUVCHILAR BOSHQARUVI (Murojaat sayti uslubida: Tayinlash + Tahrirlash modali + Faol holat) -->
       <section class="adm-panel">
         <div class="adm-panel-head">

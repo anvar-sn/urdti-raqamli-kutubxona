@@ -4,6 +4,7 @@ import json
 import re as _re
 import secrets
 import socket
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -33,6 +34,7 @@ from .models import (
     AnswerOption,
     Book,
     Category,
+    ContactMessage,
     Favorite,
     Notification,
     Question,
@@ -1132,6 +1134,28 @@ def dashboard(request):
     if not is_auth:
         return redirect(f"{reverse('login')}?next={request.path}")
 
+    password_reset_requests = []
+    if is_admin_user:
+        raw_pwd_notes = list(
+            user.notifications.filter(is_read=False, title__startswith='🔑').order_by('-created_at')[:20]
+        )
+        parsed_uids = []
+        for n in raw_pwd_notes:
+            uid = _extract_reset_uid(n.url)
+            if uid:
+                parsed_uids.append(uid)
+        uid_map = User.objects.in_bulk(parsed_uids) if parsed_uids else {}
+        for n in raw_pwd_notes:
+            uid = _extract_reset_uid(n.url)
+            target = uid_map.get(uid) if uid else None
+            can_quick_reset = bool(target and (not target.is_superuser or user.is_superuser))
+            password_reset_requests.append({
+                'note': n,
+                'target_user': target,
+                'can_quick_reset': can_quick_reset,
+                'lines': [ln.strip() for ln in (n.message or '').splitlines() if ln.strip()],
+            })
+
     return render(
         request,
         'catalog/profile.html',
@@ -1150,6 +1174,7 @@ def dashboard(request):
             'favorites': fav_books,
             'attempts': attempts,
             'notifications': notifications,
+            'password_reset_requests': password_reset_requests,
             'rank': rank,
             'total_books_read': ReadingProgress.objects.filter(user=user).count(),
             'passed_quizzes_count': sum(1 for a in attempts if a.is_passed),
@@ -1161,6 +1186,176 @@ def dashboard(request):
             'total_quizzes_db': total_quizzes_db,
         },
     )
+
+
+def _extract_reset_uid(url_str):
+    if not url_str:
+        return None
+    try:
+        parsed = urllib.parse.urlparse(url_str)
+        vals = urllib.parse.parse_qs(parsed.query).get('reset_uid')
+        if vals and vals[0].isdigit():
+            return int(vals[0])
+    except Exception:
+        return None
+    return None
+
+
+@require_http_methods(['GET', 'POST'])
+def password_reset_request(request):
+    """O'quvchi va xodimlar uchun admin/kutubxonachiga parolni tiklash so'rovi yuborish sahifasi."""
+    if request.method == 'POST':
+        username = (request.POST.get('username') or '').strip().lstrip('@')[:150]
+        full_name = (request.POST.get('full_name') or '').strip()[:150]
+        contact_info = (request.POST.get('contact_info') or '').strip()[:150]
+        errors = {}
+
+        if not username:
+            errors['username'] = 'Iltimos, tizimdagi loginingizni kiriting.'
+        if not full_name:
+            errors['full_name'] = 'Iltimos, ism va familiyangizni kiriting.'
+
+        if errors:
+            return render(
+                request,
+                'registration/password_reset_form.html',
+                {
+                    'errors': errors,
+                    'username_val': username,
+                    'full_name_val': full_name,
+                    'contact_info_val': contact_info,
+                },
+            )
+
+        now_ts = int(time.time())
+        last_req = request.session.get('pwd_reset_last') or {}
+        is_recent_dup = (
+            last_req.get('u') == username.lower()
+            and (now_ts - int(last_req.get('ts') or 0)) < 30
+        )
+
+        matched_user = User.objects.filter(username__iexact=username).first()
+
+        if not is_recent_dup:
+            if matched_user:
+                notif_title = f"🔑 Parolni tiklash: @{matched_user.username}"[:180]
+                notif_url = f"{reverse('profile')}?reset_uid={matched_user.pk}"
+                info_line = contact_info or matched_user.group_name or matched_user.phone or 'Kiritilmagan'
+                notif_msg = (
+                    f"F.I.Sh.: {full_name}\n"
+                    f"Login: @{matched_user.username}\n"
+                    f"Guruh / Tel: {info_line}\n"
+                    f"Bazadagi hisob: {matched_user.get_full_name() or matched_user.username} ({matched_user.get_role_display()})"
+                )
+            else:
+                notif_title = f"🔑 Parolni tiklash: @{username}"[:180]
+                notif_url = reverse('profile')
+                notif_msg = (
+                    f"F.I.Sh.: {full_name}\n"
+                    f"Kiritilgan login: @{username}\n"
+                    f"Guruh / Tel: {contact_info or 'Kiritilmagan'}\n"
+                    "Holat: Bu login bazadan topilmadi (o‘quvchi loginini adashtirgan bo‘lishi mumkin)."
+                )
+
+            admins = list(
+                User.objects.filter(
+                    Q(is_superuser=True) | Q(is_staff=True) | Q(role='librarian'),
+                    is_active=True,
+                ).distinct()
+            )
+            if admins:
+                Notification.objects.bulk_create([
+                    Notification(
+                        user=adm,
+                        title=notif_title,
+                        message=notif_msg[:1200],
+                        url=notif_url[:300],
+                    )
+                    for adm in admins
+                ])
+
+            ContactMessage.objects.create(
+                name=full_name[:120],
+                email='',
+                message=(
+                    f"[PAROLNI TIKLASH SO‘ROVI]\n"
+                    f"Login: @{username}\n"
+                    f"Guruh / Tel: {contact_info or '—'}\n"
+                    f"Bazadan topildi: {'Ha (ID=' + str(matched_user.pk) + ')' if matched_user else 'Yo‘q'}"
+                )[:3000],
+            )
+            request.session['pwd_reset_last'] = {'u': username.lower(), 'ts': now_ts}
+
+        return render(
+            request,
+            'registration/password_reset_form.html',
+            {
+                'submitted': True,
+                'submitted_username': matched_user.username if matched_user else username,
+                'submitted_full_name': full_name,
+            },
+        )
+
+    return render(
+        request,
+        'registration/password_reset_form.html',
+        {
+            'username_val': (request.GET.get('username') or '').strip().lstrip('@')[:150],
+        },
+    )
+
+
+@login_required
+@require_POST
+def admin_resolve_password_reset(request, notif_pk):
+    if not (request.user.role == 'librarian' or request.user.is_staff or request.user.is_superuser):
+        raise PermissionDenied
+
+    note = get_object_or_404(Notification, pk=notif_pk, user=request.user)
+    action = (request.POST.get('action') or 'reset').strip()
+
+    if action == 'dismiss':
+        Notification.objects.filter(
+            is_read=False, title=note.title, url=note.url
+        ).update(is_read=True)
+        messages.info(request, 'Parolni tiklash so‘rovi o‘qilgan deb belgilandi.')
+        return redirect(_admin_redirect_target(request, default_view='profile'))
+
+    target_uid = _extract_reset_uid(note.url)
+    if not target_uid:
+        messages.error(
+            request,
+            'Bu so‘rovda aniq login topilmagan. Pastdagi foydalanuvchilar ro‘yxatidan ism bo‘yicha topib «Tahrirlash» orqali yangilang.',
+        )
+        return redirect(_admin_redirect_target(request, default_view='profile'))
+
+    target_user = User.objects.filter(pk=target_uid).first()
+    if not target_user:
+        Notification.objects.filter(
+            is_read=False, title__startswith='🔑', url=note.url
+        ).update(is_read=True)
+        messages.error(request, 'Ushbu foydalanuvchi hisobi tizimdan o‘chirilgan.')
+        return redirect(_admin_redirect_target(request, default_view='profile'))
+
+    if target_user.is_superuser and not request.user.is_superuser:
+        messages.error(request, 'Bosh administrator parolini faqat bosh administrator o‘zgartira oladi.')
+        return redirect(_admin_redirect_target(request, default_view='profile'))
+
+    new_password = (request.POST.get('new_password') or '').strip()
+    if len(new_password) < 4:
+        messages.error(request, 'Yangi parol kamida 4 ta belgidan iborat bo‘lishi kerak.')
+        return redirect(_admin_redirect_target(request, default_view='profile'))
+
+    target_user.set_password(new_password)
+    target_user.save(update_fields=['password'])
+    Notification.objects.filter(
+        is_read=False, title__startswith='🔑', url=note.url
+    ).update(is_read=True)
+    messages.success(
+        request,
+        f"«{target_user.get_full_name() or target_user.username}» (@{target_user.username}) uchun yangi parol o‘rnatildi: {new_password}",
+    )
+    return redirect(_admin_redirect_target(request, default_view='profile'))
 
 
 def _admin_redirect_target(request, default_view='profile'):
@@ -1256,6 +1451,12 @@ def admin_edit_user(request, pk):
             target_user.set_password(new_password)
 
         target_user.save()
+        if new_password:
+            Notification.objects.filter(
+                is_read=False,
+                title__startswith='🔑',
+                url__contains=f'reset_uid={target_user.pk}',
+            ).update(is_read=True)
         messages.success(
             request,
             f"«{target_user.get_full_name() or target_user.username}» ma’lumotlari muvaffaqiyatli yangilandi!",
@@ -1710,7 +1911,10 @@ def mark_notification_read(request, pk):
     note = get_object_or_404(Notification, pk=pk, user=request.user)
     note.is_read = True
     note.save(update_fields=['is_read'])
-    return redirect('dashboard')
+    nxt = (request.POST.get('next') or '').strip()
+    if nxt and url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}):
+        return redirect(nxt)
+    return redirect('profile')
 
 
 @login_required

@@ -9351,3 +9351,180 @@ img {
   .question-card legend { font-size: 15px; }
   .answer-options label { padding: 12px 14px; }
 }
+
+/* ============================================================================
+   PAROLNI TIKLASH SO'ROVI VA ADMIN BILDIRISHNOMA PANELI
+   ============================================================================ */
+.lib-nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgba(239, 68, 68, 0.35);
+}
+
+.form-icon.is-success {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #059669;
+}
+html.dark .form-icon.is-success {
+  color: #34d399;
+}
+
+.pwd-reset-wrap {
+  margin-top: 32px;
+  margin-bottom: 40px;
+}
+@media (max-width: 600px) {
+  .pwd-reset-wrap {
+    margin: 16px 12px 28px;
+    padding: 24px 18px;
+    border-radius: 20px;
+  }
+  .pwd-reset-wrap h1 {
+    font-size: 22px;
+  }
+}
+
+.pwd-success-box {
+  margin-top: 18px;
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--bg-soft, #f8fafc);
+  border: 1px solid var(--border-main, #e2e8f0);
+}
+html.dark .pwd-success-box {
+  background: rgba(15, 23, 42, 0.55);
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+.pwd-success-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.pwd-step-num {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: rgba(29, 78, 216, 0.12);
+  color: #1d4ed8;
+  font-size: 0.82rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+html.dark .pwd-step-num {
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+}
+.pwd-success-step strong {
+  display: block;
+  font-size: 0.9rem;
+  color: var(--text-main);
+  margin-bottom: 2px;
+}
+.pwd-success-step p {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.pwd-req-panel {
+  border-color: rgba(245, 158, 11, 0.45) !important;
+  background: linear-gradient(180deg, rgba(254, 243, 199, 0.22) 0%, var(--bg-card) 48%);
+}
+html.dark .pwd-req-panel {
+  border-color: rgba(251, 191, 36, 0.35) !important;
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.09) 0%, var(--bg-card) 55%);
+}
+
+.pwd-req-list {
+  display: grid;
+  gap: 12px;
+}
+.pwd-req-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-main);
+}
+.pwd-req-info {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.pwd-req-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.pwd-req-top strong {
+  font-size: 0.95rem;
+  color: var(--text-main);
+}
+.pwd-req-time {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+.pwd-req-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.83rem;
+  color: var(--text-secondary, var(--text-muted));
+}
+.pwd-req-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pwd-req-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0;
+}
+.pwd-req-input {
+  height: 36px;
+  min-width: 195px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1.5px solid var(--border-strong, var(--border-main));
+  background: var(--bg-input, var(--bg-card));
+  color: var(--text-main);
+  font-size: 0.86rem;
+}
+@media (max-width: 600px) {
+  .pwd-req-actions,
+  .pwd-req-form,
+  .pwd-req-input {
+    width: 100%;
+  }
+  .pwd-req-form .adm-btn-green {
+    width: 100%;
+    justify-content: center;
+  }
+}
