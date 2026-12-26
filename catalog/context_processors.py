@@ -6,7 +6,9 @@ def library_navigation(request):
     admin_pwd_reset_count = 0
     user = getattr(request, 'user', None)
     if user and user.is_authenticated and (
-        user.is_superuser or user.is_staff or getattr(user, 'role', '') == 'librarian'
+        user.is_superuser
+        or user.is_staff
+        or getattr(user, 'role', '') in ('librarian', 'teacher')
     ):
         try:
             admin_pwd_reset_count = user.notifications.filter(

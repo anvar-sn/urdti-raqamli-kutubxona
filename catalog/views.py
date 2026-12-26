@@ -999,7 +999,8 @@ def dashboard(request):
     z_items, _ = _get_ziyouz_index()
     total_catalog_db = total_books_db + max(0, len(z_items) - 9)
 
-    is_admin_user = bool(is_auth and (user.role == 'librarian' or user.is_staff or user.is_superuser))
+    is_admin_user = _is_admin_user(user)
+    is_librarian_user = bool(is_auth and user.role == 'teacher' and not is_admin_user)
     req_ws = request.GET.get('workspace')
     if req_ws in ('admin', 'teacher', 'student') and (request.path in ('/dashboard', '/dashboard/') or is_admin_user or req_ws == 'student' or (req_ws == 'teacher' and is_auth and user.role == 'teacher')):
         active_workspace = req_ws
@@ -1013,9 +1014,23 @@ def dashboard(request):
         active_workspace = 'admin' if request.path in ('/dashboard', '/dashboard/') else 'student'
 
     all_users = User.objects.all().order_by('-date_joined')
-    students_count = User.objects.filter(role='student').count()
-    teachers_count = User.objects.filter(role='teacher').count()
-    admins_count = User.objects.filter(role='librarian').count()
+    admins_count = User.objects.filter(
+        Q(role='librarian') | Q(is_staff=True) | Q(is_superuser=True)
+    ).distinct().count()
+    teachers_count = User.objects.filter(
+        role='teacher', is_staff=False, is_superuser=False
+    ).count()
+    students_count = User.objects.filter(
+        role='student', is_staff=False, is_superuser=False
+    ).count()
+    if active_workspace == 'admin' and is_admin_user:
+        managed_users = all_users
+    elif active_workspace == 'teacher' and (is_admin_user or is_librarian_user):
+        managed_users = all_users.exclude(
+            Q(role='librarian') | Q(is_staff=True) | Q(is_superuser=True)
+        )
+    else:
+        managed_users = User.objects.none()
 
     teacher_my_books = (
         Book.objects.filter(submitted_by=user).select_related('category').order_by('-created_at')
@@ -1135,7 +1150,7 @@ def dashboard(request):
         return redirect(f"{reverse('login')}?next={request.path}")
 
     password_reset_requests = []
-    if is_admin_user:
+    if is_admin_user or is_librarian_user:
         raw_pwd_notes = list(
             user.notifications.filter(is_read=False, title__startswith='🔑').order_by('-created_at')[:20]
         )
@@ -1148,7 +1163,15 @@ def dashboard(request):
         for n in raw_pwd_notes:
             uid = _extract_reset_uid(n.url)
             target = uid_map.get(uid) if uid else None
-            can_quick_reset = bool(target and (not target.is_superuser or user.is_superuser))
+            if not is_admin_user and target and _is_target_admin(target):
+                continue
+            can_quick_reset = bool(
+                target
+                and (
+                    (is_admin_user and (not target.is_superuser or user.is_superuser))
+                    or (is_librarian_user and not _is_target_admin(target))
+                )
+            )
             password_reset_requests.append({
                 'note': n,
                 'target_user': target,
@@ -1162,6 +1185,7 @@ def dashboard(request):
         {
             'active_workspace': active_workspace,
             'all_users': all_users,
+            'managed_users': managed_users,
             'students_count': students_count,
             'teachers_count': teachers_count,
             'admins_count': admins_count,
@@ -1185,6 +1209,29 @@ def dashboard(request):
             'total_users_db': total_users_db,
             'total_quizzes_db': total_quizzes_db,
         },
+    )
+
+
+def _is_admin_user(user):
+    return bool(
+        user
+        and user.is_authenticated
+        and (user.role == 'librarian' or user.is_staff or user.is_superuser)
+    )
+
+
+def _is_librarian_or_admin(user):
+    return bool(
+        user
+        and user.is_authenticated
+        and (user.role in ('teacher', 'librarian') or user.is_staff or user.is_superuser)
+    )
+
+
+def _is_target_admin(target_user):
+    return bool(
+        target_user
+        and (target_user.role == 'librarian' or target_user.is_staff or target_user.is_superuser)
     )
 
 
@@ -1257,13 +1304,21 @@ def password_reset_request(request):
                     "Holat: Bu login bazadan topilmadi (o‘quvchi loginini adashtirgan bo‘lishi mumkin)."
                 )
 
-            admins = list(
-                User.objects.filter(
-                    Q(is_superuser=True) | Q(is_staff=True) | Q(role='librarian'),
-                    is_active=True,
-                ).distinct()
-            )
-            if admins:
+            if matched_user and _is_target_admin(matched_user):
+                recipients = list(
+                    User.objects.filter(
+                        Q(is_superuser=True) | Q(is_staff=True) | Q(role='librarian'),
+                        is_active=True,
+                    ).distinct()
+                )
+            else:
+                recipients = list(
+                    User.objects.filter(
+                        Q(is_superuser=True) | Q(is_staff=True) | Q(role__in=('librarian', 'teacher')),
+                        is_active=True,
+                    ).distinct()
+                )
+            if recipients:
                 Notification.objects.bulk_create([
                     Notification(
                         user=adm,
@@ -1271,7 +1326,7 @@ def password_reset_request(request):
                         message=notif_msg[:1200],
                         url=notif_url[:300],
                     )
-                    for adm in admins
+                    for adm in recipients
                 ])
 
             ContactMessage.objects.create(
@@ -1308,7 +1363,7 @@ def password_reset_request(request):
 @login_required
 @require_POST
 def admin_resolve_password_reset(request, notif_pk):
-    if not (request.user.role == 'librarian' or request.user.is_staff or request.user.is_superuser):
+    if not _is_librarian_or_admin(request.user):
         raise PermissionDenied
 
     note = get_object_or_404(Notification, pk=notif_pk, user=request.user)
@@ -1337,6 +1392,9 @@ def admin_resolve_password_reset(request, notif_pk):
         messages.error(request, 'Ushbu foydalanuvchi hisobi tizimdan o‘chirilgan.')
         return redirect(_admin_redirect_target(request, default_view='profile'))
 
+    if not _is_admin_user(request.user) and _is_target_admin(target_user):
+        raise PermissionDenied
+
     if target_user.is_superuser and not request.user.is_superuser:
         messages.error(request, 'Bosh administrator parolini faqat bosh administrator o‘zgartira oladi.')
         return redirect(_admin_redirect_target(request, default_view='profile'))
@@ -1362,13 +1420,15 @@ def _admin_redirect_target(request, default_view='profile'):
     nxt = (request.POST.get('next') or request.GET.get('next') or '').strip()
     if nxt and url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}):
         return nxt
-    return f"{reverse(default_view)}?workspace=admin"
+    ws = 'admin' if _is_admin_user(request.user) else 'teacher'
+    return f"{reverse(default_view)}?workspace={ws}"
 
 
 @login_required
 def admin_add_user(request):
-    if not (request.user.role == 'librarian' or request.user.is_staff or request.user.is_superuser):
+    if not _is_librarian_or_admin(request.user):
         raise PermissionDenied
+    is_admin = _is_admin_user(request.user)
     if request.method == 'POST':
         username = request.POST.get('username', '').strip()
         password = request.POST.get('password', '').strip()
@@ -1379,23 +1439,28 @@ def admin_add_user(request):
         phone = request.POST.get('phone', '').strip()[:30]
         email = request.POST.get('email', '').strip()
 
+        if not is_admin and role not in ('student', 'teacher'):
+            raise PermissionDenied
+
         if not username or not password:
             messages.error(request, 'Login va parol kiritilishi shart!')
-            return redirect(_admin_redirect_target(request, default_view='dashboard'))
+            return redirect(_admin_redirect_target(request, default_view='profile'))
 
         if User.objects.filter(username=username).exists():
             messages.error(request, f"'{username}' loginli foydalanuvchi tizimda allaqachon mavjud!")
-            return redirect(_admin_redirect_target(request, default_view='dashboard'))
+            return redirect(_admin_redirect_target(request, default_view='profile'))
 
+        allowed_roles = ('student', 'teacher', 'librarian') if is_admin else ('student', 'teacher')
+        final_role = role if role in allowed_roles else 'student'
         user = User.objects.create(
             username=username,
             first_name=first_name,
             last_name=last_name,
-            role=role if role in ('student', 'teacher', 'librarian') else 'student',
+            role=final_role,
             group_name=group_name,
             phone=phone,
             email=email,
-            is_staff=(role == 'librarian'),
+            is_staff=(final_role == 'librarian' and is_admin),
         )
         user.set_password(password)
         user.save()
@@ -1403,15 +1468,21 @@ def admin_add_user(request):
             request,
             f"Yangi foydalanuvchi '{user.get_full_name() or user.username}' ({user.get_role_display()}) muvaffaqiyatli qo‘shildi!",
         )
-    return redirect(_admin_redirect_target(request, default_view='dashboard'))
+    return redirect(_admin_redirect_target(request, default_view='profile'))
 
 
 @login_required
 def admin_edit_user(request, pk):
-    if not (request.user.role == 'librarian' or request.user.is_staff or request.user.is_superuser):
+    if not _is_librarian_or_admin(request.user):
         raise PermissionDenied
+    is_admin = _is_admin_user(request.user)
     if request.method == 'POST':
         target_user = get_object_or_404(User, pk=pk)
+        if not is_admin and _is_target_admin(target_user):
+            raise PermissionDenied
+        if target_user.is_superuser and not request.user.is_superuser:
+            raise PermissionDenied
+
         new_username = request.POST.get('username', '').strip()
         new_password = request.POST.get('password', '').strip()
         first_name = request.POST.get('first_name', '').strip()
@@ -1419,6 +1490,9 @@ def admin_edit_user(request, pk):
         group_name = request.POST.get('group_name', '').strip()
         phone = request.POST.get('phone', '').strip()[:30]
         new_role = request.POST.get('role', target_user.role).strip()
+
+        if not is_admin and new_role not in ('student', 'teacher'):
+            raise PermissionDenied
 
         if not new_username:
             messages.error(request, 'Login bo‘sh bo‘lishi mumkin emas!')
@@ -1434,12 +1508,16 @@ def admin_edit_user(request, pk):
         target_user.group_name = group_name
         target_user.phone = phone
 
-        if new_role in ('student', 'teacher', 'librarian'):
-            if target_user.pk == request.user.pk and new_role != 'librarian' and not target_user.is_superuser:
+        allowed_roles = ('student', 'teacher', 'librarian') if is_admin else ('student', 'teacher')
+        if new_role in allowed_roles:
+            if target_user.pk == request.user.pk and is_admin and new_role != 'librarian' and not target_user.is_superuser:
                 messages.error(request, 'O‘zingizning administrator huquqingizni olib tashlay olmaysiz.')
                 return redirect(_admin_redirect_target(request, default_view='profile'))
+            if target_user.pk == request.user.pk and not is_admin and new_role != 'teacher':
+                messages.error(request, 'O‘zingizning kutubxonachi huquqingizni olib tashlay olmaysiz.')
+                return redirect(_admin_redirect_target(request, default_view='profile'))
             target_user.role = new_role
-            if new_role == 'librarian':
+            if new_role == 'librarian' and is_admin:
                 target_user.is_staff = True
             elif new_role in ('student', 'teacher') and not target_user.is_superuser:
                 target_user.is_staff = False
@@ -1466,10 +1544,14 @@ def admin_edit_user(request, pk):
 
 @login_required
 def admin_toggle_user_active(request, pk):
-    if not (request.user.role == 'librarian' or request.user.is_staff or request.user.is_superuser):
+    if not _is_librarian_or_admin(request.user):
         raise PermissionDenied
     if request.method == 'POST':
         target_user = get_object_or_404(User, pk=pk)
+        if not _is_admin_user(request.user) and _is_target_admin(target_user):
+            raise PermissionDenied
+        if target_user.is_superuser and not request.user.is_superuser:
+            raise PermissionDenied
         if target_user.pk == request.user.pk:
             messages.error(request, 'O‘z hisobingizni faolsizlantira olmaysiz!')
             return redirect(_admin_redirect_target(request, default_view='profile'))
@@ -1482,17 +1564,21 @@ def admin_toggle_user_active(request, pk):
 
 @login_required
 def admin_delete_user(request, pk):
-    if not (request.user.role == 'librarian' or request.user.is_staff or request.user.is_superuser):
+    if not _is_librarian_or_admin(request.user):
         raise PermissionDenied
     if request.method == 'POST':
         target_user = get_object_or_404(User, pk=pk)
+        if not _is_admin_user(request.user) and _is_target_admin(target_user):
+            raise PermissionDenied
+        if target_user.is_superuser and not request.user.is_superuser:
+            raise PermissionDenied
         if target_user.pk == request.user.pk:
             messages.error(request, 'O‘z hisobingizni o‘chira olmaysiz!')
-            return redirect(_admin_redirect_target(request, default_view='dashboard'))
+            return redirect(_admin_redirect_target(request, default_view='profile'))
         uname = target_user.get_full_name() or target_user.username
         target_user.delete()
         messages.success(request, f"Foydalanuvchi '{uname}' tizimdan muvaffaqiyatli o‘chirildi.")
-    return redirect(_admin_redirect_target(request, default_view='dashboard'))
+    return redirect(_admin_redirect_target(request, default_view='profile'))
 
 
 def _can_manage_content(user):
@@ -1504,14 +1590,31 @@ def _can_manage_content(user):
 
 @login_required
 def admin_change_user_role(request, pk):
-    if not (request.user.role == 'librarian' or request.user.is_staff or request.user.is_superuser):
+    if not _is_librarian_or_admin(request.user):
         raise PermissionDenied
+    is_admin = _is_admin_user(request.user)
     if request.method == 'POST':
         target_user = get_object_or_404(User, pk=pk)
+        if not is_admin and _is_target_admin(target_user):
+            raise PermissionDenied
+        if target_user.is_superuser and not request.user.is_superuser:
+            raise PermissionDenied
+
         new_role = request.POST.get('role', '').strip()
-        if new_role in ('student', 'teacher', 'librarian'):
+        if not is_admin and new_role not in ('student', 'teacher'):
+            raise PermissionDenied
+
+        allowed_roles = ('student', 'teacher', 'librarian') if is_admin else ('student', 'teacher')
+        if new_role in allowed_roles:
+            if target_user.pk == request.user.pk and is_admin and new_role != 'librarian' and not target_user.is_superuser:
+                messages.error(request, 'O‘zingizning administrator huquqingizni olib tashlay olmaysiz.')
+                return redirect(_admin_redirect_target(request, default_view='profile'))
+            if target_user.pk == request.user.pk and not is_admin and new_role != 'teacher':
+                messages.error(request, 'O‘zingizning kutubxonachi huquqingizni olib tashlay olmaysiz.')
+                return redirect(_admin_redirect_target(request, default_view='profile'))
+
             target_user.role = new_role
-            if new_role == 'librarian':
+            if new_role == 'librarian' and is_admin:
                 target_user.is_staff = True
             elif new_role in ('student', 'teacher') and not target_user.is_superuser:
                 target_user.is_staff = False
@@ -1525,7 +1628,7 @@ def admin_change_user_role(request, pk):
                 request,
                 f"«{target_user.get_full_name() or target_user.username}» foydalanuvchisiga «{role_labels.get(new_role, new_role)}» roli tayinlandi!",
             )
-    return redirect(_admin_redirect_target(request, default_view='dashboard'))
+    return redirect(_admin_redirect_target(request, default_view='profile'))
 
 
 @login_required

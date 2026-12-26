@@ -108,8 +108,8 @@
       </div>
       <div class="adm-kpi-card">
         <span>Foydalanuvchilar</span>
-        <strong>{{ total_users_db }} nafar</strong>
-        <small>O‘quvchi: {{ students_count }} · Kutubxonachi: {{ teachers_count }}</small>
+        <strong>{% if active_workspace == 'admin' %}{{ total_users_db }}{% else %}{{ managed_users|length }}{% endif %} nafar</strong>
+        <small>O‘quvchi: {{ students_count }} · Kutubxonachi: {{ teachers_count }}{% if active_workspace == 'admin' %} · Admin: {{ admins_count }}{% endif %}</small>
       </div>
       <div class="adm-kpi-card">
         <span>Bilim Sinovlari</span>
@@ -118,7 +118,7 @@
       </div>
     </div>
 
-    {% if active_workspace == 'admin' %}
+    {% if active_workspace == 'admin' or active_workspace == 'teacher' %}
       {% if password_reset_requests %}
         <!-- PAROLNI TIKLASH SO'ROVLARI (O'quvchilardan kelgan) -->
         <section class="adm-panel pwd-req-panel" id="parol-sorovlari">
@@ -181,12 +181,18 @@
         </section>
       {% endif %}
 
-      <!-- FOYDALANUVCHILAR BOSHQARUVI (Murojaat sayti uslubida: Tayinlash + Tahrirlash modali + Faol holat) -->
-      <section class="adm-panel">
+      <!-- FOYDALANUVCHILAR BOSHQARUVI (Ham Admin, ham Kutubxonachi uchun qidirish + filtr + tahrirlash) -->
+      <section class="adm-panel" id="foydalanuvchilar-boshqaruvi">
         <div class="adm-panel-head">
           <div>
             <h2>Foydalanuvchilar boshqaruvi</h2>
-            <p>Kutubxonachilar, administratorlar va o‘quvchilarni tayinlash, tahrirlash va boshqarish</p>
+            <p>
+              {% if active_workspace == 'admin' %}
+                Kutubxonachilar, administratorlar va o‘quvchilarni qidirish, tayinlash, tahrirlash va boshqarish
+              {% else %}
+                Ro‘yxatdan o‘tgan o‘quvchilar va kutubxonachilarni qidirish, tayinlash, tahrirlash va boshqarish
+              {% endif %}
+            </p>
           </div>
           <div class="adm-head-actions">
             <button type="button" class="adm-btn-primary" onclick="openAddUserModal()">
@@ -196,8 +202,20 @@
           </div>
         </div>
 
+        <div class="adm-books-toolbar">
+          <div class="adm-filter-pills" id="adm-user-filters">
+            <button type="button" class="adm-filter-pill active" data-role-filter="all" onclick="setUserFilter('all', this)">Barchasi ({{ managed_users|length }})</button>
+            <button type="button" class="adm-filter-pill" data-role-filter="student" onclick="setUserFilter('student', this)">O‘quvchilar ({{ students_count }})</button>
+            <button type="button" class="adm-filter-pill" data-role-filter="teacher" onclick="setUserFilter('teacher', this)">Kutubxonachilar ({{ teachers_count }})</button>
+            {% if active_workspace == 'admin' %}
+              <button type="button" class="adm-filter-pill" data-role-filter="admin" onclick="setUserFilter('admin', this)">Adminlar ({{ admins_count }})</button>
+            {% endif %}
+          </div>
+          <input type="search" id="adm-user-search" class="adm-search-sm" placeholder="Ism, @login, guruh yoki telefon..." oninput="renderAdminUsersPage(1)" aria-label="Foydalanuvchi qidirish">
+        </div>
+
         <div class="adm-table-wrap">
-          <table class="adm-table">
+          <table class="adm-table" id="adm-users-table">
             <thead>
               <tr>
                 <th>F.I.Sh. / Login</th>
@@ -209,8 +227,12 @@
               </tr>
             </thead>
             <tbody>
-              {% for u in all_users %}
-                <tr>
+              {% for u in managed_users %}
+                <tr
+                  class="adm-user-row"
+                  data-search="{{ u.get_full_name|lower }} {{ u.username|lower }} {{ u.group_name|lower }} {{ u.phone|lower }}"
+                  data-role="{% if u.is_superuser or u.is_staff or u.role == 'librarian' %}admin{% elif u.role == 'teacher' %}teacher{% else %}student{% endif %}"
+                >
                   <td>
                     <div class="adm-cell-title">
                       {{ u.get_full_name|default:u.username }}
@@ -223,7 +245,7 @@
                     {% if u.phone %}<div class="adm-cell-sub">{{ u.phone }}</div>{% endif %}
                   </td>
                   <td>
-                    {% if u.role == 'librarian' or u.is_superuser %}
+                    {% if u.role == 'librarian' or u.is_staff or u.is_superuser %}
                       <span class="adm-badge is-blue">Admin</span>
                     {% elif u.role == 'teacher' %}
                       <span class="adm-badge is-green">Kutubxonachi</span>
@@ -238,7 +260,9 @@
                       <select name="role" aria-label="Rol tanlash">
                         <option value="student" {% if u.role == 'student' %}selected{% endif %}>O‘quvchi</option>
                         <option value="teacher" {% if u.role == 'teacher' %}selected{% endif %}>Kutubxonachi</option>
-                        <option value="librarian" {% if u.role == 'librarian' or u.is_superuser %}selected{% endif %}>Admin</option>
+                        {% if active_workspace == 'admin' %}
+                          <option value="librarian" {% if u.role == 'librarian' or u.is_staff or u.is_superuser %}selected{% endif %}>Admin</option>
+                        {% endif %}
                       </select>
                       <button type="submit" class="adm-btn-xs is-primary">Tayinlash</button>
                     </form>
@@ -267,7 +291,7 @@
                         data-last="{{ u.last_name }}"
                         data-group="{{ u.group_name }}"
                         data-phone="{{ u.phone }}"
-                        data-role="{% if u.is_superuser or u.role == 'librarian' %}librarian{% elif u.role == 'teacher' %}teacher{% else %}student{% endif %}"
+                        data-role="{% if u.is_superuser or u.is_staff or u.role == 'librarian' %}librarian{% elif u.role == 'teacher' %}teacher{% else %}student{% endif %}"
                         onclick="openEditUserModal(this)"
                         title="Tahrirlash va parolni yangilash"
                       >
@@ -284,10 +308,15 @@
                     </div>
                   </td>
                 </tr>
+              {% empty %}
+                <tr>
+                  <td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted);">Hozircha foydalanuvchilar mavjud emas.</td>
+                </tr>
               {% endfor %}
             </tbody>
           </table>
         </div>
+        <div id="adm-users-pager" class="adm-books-pager"></div>
       </section>
     {% endif %}
 
@@ -417,8 +446,8 @@
       </div>
     </section>
 
-    {% if active_workspace == 'admin' %}
-      <!-- FOYDALANUVCHI QO'SHISH / TAHRIRLASH MODALI (Murojaat sayti uslubida) -->
+    {% if active_workspace == 'admin' or active_workspace == 'teacher' %}
+      <!-- FOYDALANUVCHI QO'SHISH / TAHRIRLASH MODALI -->
       <div id="user-modal-backdrop" class="lib-modal-backdrop" onclick="if(event.target===this)closeUserModal()">
         <div class="lib-modal adm-modal">
           <div class="lib-modal-header">
@@ -462,7 +491,9 @@
               <select id="um-role" name="role">
                 <option value="student">O‘quvchi</option>
                 <option value="teacher">Kutubxonachi</option>
-                <option value="librarian">Administrator</option>
+                {% if active_workspace == 'admin' %}
+                  <option value="librarian">Administrator</option>
+                {% endif %}
               </select>
             </div>
 
@@ -659,7 +690,84 @@
     pager.innerHTML = html;
   }
 
+  var _admUserFilter = 'all';
+  var _admUserPerPage = 15;
+
+  function setUserFilter(mode, btn) {
+    _admUserFilter = mode;
+    document.querySelectorAll('#adm-user-filters .adm-filter-pill').forEach(function (el) {
+      el.classList.toggle('active', el === btn);
+    });
+    renderAdminUsersPage(1);
+  }
+
+  function renderAdminUsersPage(pageNum) {
+    var rows = Array.prototype.slice.call(document.querySelectorAll('#adm-users-table tbody tr.adm-user-row'));
+    var pager = document.getElementById('adm-users-pager');
+    if (!pager) return;
+    if (!rows.length) {
+      pager.innerHTML = '';
+      return;
+    }
+
+    var norm = function (s) {
+      return (s || '').toLowerCase().replace(/[‘’`ʻʼ']/g, "'");
+    };
+    var qEl = document.getElementById('adm-user-search');
+    var qRaw = qEl ? norm(qEl.value.trim()).replace(/^@+/, '') : '';
+    var qTokens = qRaw ? qRaw.split(/\s+/).filter(Boolean) : [];
+
+    var matched = rows.filter(function (row) {
+      var role = row.getAttribute('data-role') || 'student';
+      if (_admUserFilter !== 'all' && role !== _admUserFilter) return false;
+      if (qTokens.length) {
+        var hay = norm(row.getAttribute('data-search') || '');
+        for (var t = 0; t < qTokens.length; t++) {
+          if (hay.indexOf(qTokens[t]) === -1) return false;
+        }
+      }
+      return true;
+    });
+
+    var totalPages = Math.max(1, Math.ceil(matched.length / _admUserPerPage));
+    var current = Math.min(Math.max(1, pageNum || 1), totalPages);
+    var start = (current - 1) * _admUserPerPage;
+    var end = start + _admUserPerPage;
+
+    rows.forEach(function (row) { row.style.display = 'none'; });
+    matched.slice(start, end).forEach(function (row) { row.style.display = ''; });
+
+    var emptyRow = document.getElementById('adm-users-empty-search');
+    if (!matched.length) {
+      if (!emptyRow) {
+        emptyRow = document.createElement('tr');
+        emptyRow.id = 'adm-users-empty-search';
+        emptyRow.innerHTML = '<td colspan="6" style="text-align:center;padding:22px;color:var(--text-muted);">Qidiruv bo‘yicha mos foydalanuvchi topilmadi.</td>';
+        var tbody = document.querySelector('#adm-users-table tbody');
+        if (tbody) tbody.appendChild(emptyRow);
+      }
+      emptyRow.style.display = '';
+      pager.innerHTML = '<span class="adm-pager-info">0 ta foydalanuvchi topildi</span>';
+      return;
+    } else if (emptyRow) {
+      emptyRow.style.display = 'none';
+    }
+
+    if (totalPages <= 1) {
+      pager.innerHTML = '<span class="adm-pager-info">' + matched.length + ' ta foydalanuvchi</span>';
+      return;
+    }
+
+    var html = '<span class="adm-pager-info">' + matched.length + ' ta foydalanuvchi</span><div class="adm-pager-btns">';
+    for (var i = 1; i <= totalPages; i++) {
+      html += '<button type="button" class="adm-page-btn ' + (i === current ? 'active' : '') + '" onclick="renderAdminUsersPage(' + i + ')">' + i + '</button>';
+    }
+    html += '</div>';
+    pager.innerHTML = html;
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
+    renderAdminUsersPage(1);
     renderAdminBooksPage(1);
   });
 </script>
